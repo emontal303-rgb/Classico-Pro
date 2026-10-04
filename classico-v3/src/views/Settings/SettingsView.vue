@@ -762,6 +762,108 @@
             </div>
           </div>
 
+          <!-- Row 1.5: Single Item Sales Inquiry (Chart & Stats) -->
+          <div class="analytics-card glass-panel fadeScale" style="padding: 1.5rem; margin-bottom: 2rem; border-radius: 16px; border: 1px solid rgba(16, 185, 129, 0.2); background: rgba(30, 41, 59, 0.35);">
+            <!-- Card Header -->
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; border-bottom: 1px solid rgba(255, 255, 255, 0.07); padding-bottom: 1rem;">
+              <div>
+                <h3 style="margin: 0; color: var(--accent-success, #10b981); display: flex; align-items: center; gap: 0.5rem; font-size: 1.2rem;">
+                  <span>🎯 استعلام مبيعات صنف محدد</span>
+                  <span v-if="analyticsData.allSoldItems && analyticsData.allSoldItems.length" class="badge" style="font-size: 0.75rem; background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); padding: 3px 10px; border-radius: 20px; font-weight: normal;">
+                    {{ analyticsData.allSoldItems.length }} صنف حقق مبيعات
+                  </span>
+                </h3>
+                <p style="margin: 0.3rem 0 0 0; font-size: 0.85rem; color: var(--text-muted, #94a3b8);">
+                  اختر أي صنف من القائمة المنسدلة لمعرفة إجمالي عدد مبيعاته وتفاصيل أرباحه وتوزيعه
+                </p>
+              </div>
+
+              <!-- Controls: Select Dropdown & Chart Type Toggle -->
+              <div style="display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                  <label style="font-size: 0.85rem; color: var(--text-muted, #94a3b8); font-weight: 600;">الصنف:</label>
+                  <select 
+                    v-model="selectedSingleItemName" 
+                    @change="onSelectedItemChange" 
+                    class="search-input-glass item-inquiry-select" 
+                    style="min-width: 250px; padding: 0.45rem 0.9rem; font-size: 0.9rem; border-radius: 8px; cursor: pointer; color: var(--text-main, #fff); background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(0, 229, 255, 0.25);"
+                  >
+                    <option v-if="!analyticsData.allSoldItems || !analyticsData.allSoldItems.length" value="" disabled>لا توجد أصناف مباعة</option>
+                    <option v-for="item in analyticsData.allSoldItems" :key="item.name" :value="item.name">
+                      {{ item.name }} (مبيعات: {{ item.qty }})
+                    </option>
+                  </select>
+                </div>
+
+                <button 
+                  v-if="selectedSingleItemData"
+                  @click="toggleSingleItemChartType" 
+                  class="btn-sys-v3" 
+                  style="padding: 0.4rem 0.8rem; font-size: 0.85rem; margin: 0; background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.3); color: var(--accent-cyan, #00e5ff); border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 0.4rem; transition: all 0.3s ease;"
+                >
+                  <span v-if="singleItemChartType === 'bar'">🍩 كدائرة (أجهزة / صالة)</span>
+                  <span v-else>📊 كأعمدة (حركة يومية)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Empty State if no items sold in the period -->
+            <div v-if="!selectedSingleItemData" style="text-align: center; padding: 2.5rem 1rem; color: var(--text-muted, #94a3b8);">
+              <div style="font-size: 2.5rem; margin-bottom: 0.5rem; opacity: 0.7;">📦</div>
+              <div style="font-size: 1rem; font-weight: 700; color: var(--text-main, #e2e8f0);">لا توجد مبيعات لأي صنف في هذه الفترة المحددة</div>
+              <div style="font-size: 0.85rem; margin-top: 0.4rem; color: #64748b;">قم بتغيير نطاق التاريخ في الأعلى واضغط تطبيق 🔍</div>
+            </div>
+
+            <!-- Content when an item is selected -->
+            <div v-else>
+              <!-- KPI Cards Row for Selected Item -->
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+                <!-- Total Sold Quantity (The primary requested metric) -->
+                <div class="glass-panel" style="padding: 1rem; border-radius: 12px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); text-align: center;">
+                  <div style="font-size: 0.8rem; color: #10b981; font-weight: 700; margin-bottom: 0.3rem;">📦 إجمالي عدد المبيعات</div>
+                  <div style="font-size: 1.8rem; font-weight: 900; color: #10b981; text-shadow: 0 0 12px rgba(16, 185, 129, 0.4);">
+                    {{ selectedSingleItemData.qty }} <span style="font-size: 0.9rem; font-weight: normal;">قطعة</span>
+                  </div>
+                </div>
+
+                <!-- Total Revenue -->
+                <div class="glass-panel" style="padding: 1rem; border-radius: 12px; background: rgba(0, 229, 255, 0.08); border: 1px solid rgba(0, 229, 255, 0.25); text-align: center;">
+                  <div style="font-size: 0.8rem; color: #00e5ff; font-weight: 700; margin-bottom: 0.3rem;">💰 إجمالي الإيراد</div>
+                  <div style="font-size: 1.8rem; font-weight: 900; color: #00e5ff; text-shadow: 0 0 12px rgba(0, 229, 255, 0.4);">
+                    {{ formatCurrency(selectedSingleItemData.totalRevenue) }} <span style="font-size: 0.9rem; font-weight: normal;">ج</span>
+                  </div>
+                </div>
+
+                <!-- PS Devices Sales -->
+                <div class="glass-panel" style="padding: 1rem; border-radius: 12px; background: rgba(139, 92, 246, 0.08); border: 1px solid rgba(139, 92, 246, 0.25); text-align: center;">
+                  <div style="font-size: 0.8rem; color: #8b5cf6; font-weight: 700; margin-bottom: 0.3rem;">🎮 مبيعات قسم الأجهزة</div>
+                  <div style="font-size: 1.8rem; font-weight: 900; color: #a78bfa; text-shadow: 0 0 12px rgba(139, 92, 246, 0.4);">
+                    {{ selectedSingleItemData.psQty }} <span style="font-size: 0.9rem; font-weight: normal;">قطعة</span>
+                  </div>
+                </div>
+
+                <!-- Lounge Sales -->
+                <div class="glass-panel" style="padding: 1rem; border-radius: 12px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); text-align: center;">
+                  <div style="font-size: 0.8rem; color: #f59e0b; font-weight: 700; margin-bottom: 0.3rem;">☕ مبيعات قسم الصالة</div>
+                  <div style="font-size: 1.8rem; font-weight: 900; color: #fbbf24; text-shadow: 0 0 12px rgba(245, 158, 11, 0.4);">
+                    {{ selectedSingleItemData.loungeQty }} <span style="font-size: 0.9rem; font-weight: normal;">قطعة</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Chart for Selected Item -->
+              <div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                  <span style="font-size: 0.85rem; color: var(--text-muted, #94a3b8); font-weight: 600;">
+                    📈 <span v-if="singleItemChartType === 'bar'">مخطط مبيعات "{{ selectedSingleItemData.name }}" يومياً خلال الفترة</span>
+                    <span v-else>توزيع مبيعات "{{ selectedSingleItemData.name }}" بين الأجهزة والصالة</span>
+                  </span>
+                </div>
+                <div id="singleItemChart"></div>
+              </div>
+            </div>
+          </div>
+
           <!-- Row 2: Ratio + Staff -->
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem;">
             <div class="analytics-card glass-panel" style="padding: 1.5rem;">
@@ -1310,7 +1412,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, nextTick } from 'vue';
 import { useSettingsLogic } from './SettingsLogic';
 import SubscriptionTab from './SubscriptionTab.vue';
 import ApexCharts from 'apexcharts';
@@ -1344,13 +1446,147 @@ const {
   analyticsData, updateAnalytics, analyticsFilter
 } = useSettingsLogic();
 
-const charts = { hours: null, items: null, profit: null, income: null, ratio: null, staff: null, branchComparison: null };
+const charts = { hours: null, items: null, profit: null, income: null, ratio: null, staff: null, branchComparison: null, singleItem: null };
 const itemsChartType = ref('donut');
 
+// Single Item Sales Inquiry State
+const selectedSingleItemName = ref('');
+const singleItemChartType = ref('bar');
+
+const selectedSingleItemData = computed(() => {
+  if (!analyticsData.allSoldItems || !analyticsData.allSoldItems.length) return null;
+  return analyticsData.allSoldItems.find(i => i.name === selectedSingleItemName.value) || null;
+});
+
+const onSelectedItemChange = () => {
+  setTimeout(renderSingleItemChart, 50);
+};
+
+const toggleSingleItemChartType = () => {
+  singleItemChartType.value = singleItemChartType.value === 'bar' ? 'donut' : 'bar';
+  setTimeout(renderSingleItemChart, 50);
+};
+
+const renderSingleItemChart = () => {
+  if (activeTab.value !== 'analytics') return;
+  try {
+    const sChartEl = document.querySelector("#singleItemChart");
+    if (!sChartEl || sChartEl.clientWidth === 0) return;
+    if (charts.singleItem) {
+      charts.singleItem.destroy();
+      charts.singleItem = null;
+    }
+
+    const item = selectedSingleItemData.value;
+    if (!item) return;
+
+    const themeMode = ui.theme === 'light' ? 'light' : 'dark';
+    const textColor = ui.theme === 'light' ? '#334155' : '#cbd5e1';
+    const gridColor = ui.theme === 'light' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.05)';
+    const tooltipTheme = ui.theme === 'light' ? 'light' : 'dark';
+
+    let options = {};
+
+    if (singleItemChartType.value === 'donut') {
+      const psVal = Math.max(0, Number(item.psQty) || 0);
+      const loungeVal = Math.max(0, Number(item.loungeQty) || 0);
+      const isZero = (psVal + loungeVal) === 0;
+
+      options = {
+        series: isZero ? [1] : [psVal, loungeVal],
+        chart: { type: 'donut', height: 280, width: '100%', foreColor: textColor, background: 'transparent' },
+        labels: isZero ? ['لا توجد مبيعات مسجلة'] : ['مبيعات الأجهزة 🎮', 'مبيعات الصالة ☕'],
+        colors: isZero ? ['#64748b'] : ['#8b5cf6', '#f59e0b'],
+        stroke: { show: false },
+        plotOptions: { pie: { donut: { size: '65%' } } },
+        dataLabels: { enabled: !isZero, formatter: (val, opt) => `${opt.w.globals.series[opt.seriesIndex]} قطعة` },
+        tooltip: {
+          theme: tooltipTheme,
+          y: { formatter: (val) => isZero ? '0 قطعة' : `${val} قطعة` }
+        },
+        legend: { position: 'bottom', horizontalAlign: 'center' },
+        theme: { mode: themeMode }
+      };
+    } else {
+      const days = Object.keys(item.dailySales || {}).sort();
+      
+      if (days.length > 0) {
+        const psSeries = days.map(d => Math.max(0, Number(item.dailySales[d]?.ps) || 0));
+        const loungeSeries = days.map(d => Math.max(0, Number(item.dailySales[d]?.lounge) || 0));
+
+        options = {
+          series: [
+            { name: 'مبيعات الأجهزة 🎮', data: psSeries },
+            { name: 'مبيعات الصالة ☕', data: loungeSeries }
+          ],
+          chart: {
+            type: 'bar',
+            height: 280,
+            width: '100%',
+            stacked: true,
+            foreColor: textColor,
+            toolbar: { show: false },
+            background: 'transparent'
+          },
+          xaxis: { categories: days },
+          yaxis: {
+            min: 0,
+            forceNiceScale: true,
+            labels: { formatter: (val) => Math.round(val) }
+          },
+          colors: ['#8b5cf6', '#f59e0b'],
+          plotOptions: {
+            bar: {
+              horizontal: false,
+              borderRadius: 4,
+              columnWidth: days.length > 8 ? '65%' : '35%'
+            }
+          },
+          dataLabels: { enabled: false },
+          grid: { borderColor: gridColor },
+          tooltip: {
+            theme: tooltipTheme,
+            y: { formatter: (val) => `${val} قطعة` }
+          },
+          legend: { position: 'top', horizontalAlign: 'center' },
+          theme: { mode: themeMode }
+        };
+      } else {
+        const psVal = Math.max(0, Number(item.psQty) || 0);
+        const loungeVal = Math.max(0, Number(item.loungeQty) || 0);
+
+        options = {
+          series: [{ name: 'الكمية المباعة', data: [psVal, loungeVal] }],
+          chart: { type: 'bar', height: 280, width: '100%', foreColor: textColor, toolbar: { show: false }, background: 'transparent' },
+          xaxis: { categories: ['مبيعات الأجهزة 🎮', 'مبيعات الصالة ☕'] },
+          yaxis: {
+            min: 0,
+            forceNiceScale: true,
+            labels: { formatter: (val) => Math.round(val) }
+          },
+          colors: ['#8b5cf6', '#f59e0b'],
+          plotOptions: { bar: { distributed: true, borderRadius: 6, columnWidth: '40%' } },
+          dataLabels: { enabled: true, formatter: (val) => `${val} قطعة` },
+          grid: { borderColor: gridColor },
+          tooltip: { theme: tooltipTheme },
+          legend: { show: false },
+          theme: { mode: themeMode }
+        };
+      }
+    }
+
+    charts.singleItem = new ApexCharts(sChartEl, options);
+    charts.singleItem.render();
+  } catch (err) {
+    console.error('Error rendering singleItemChart:', err);
+  }
+};
+
 const renderItemsChart = () => {
+  if (activeTab.value !== 'analytics') return;
   try {
     const iChart = document.querySelector("#itemsChart");
-    if (!iChart) return;
+    if (!iChart || iChart.clientWidth === 0) return;
     if (charts.items) charts.items.destroy();
 
     const themeMode = ui.theme === 'light' ? 'light' : 'dark';
@@ -1359,18 +1595,20 @@ const renderItemsChart = () => {
     const tooltipTheme = ui.theme === 'light' ? 'light' : 'dark';
 
     const itemNames = (analyticsData.topItems || []).map(i => i.name);
-    const itemQtys = (analyticsData.topItems || []).map(i => i.qty);
+    const itemQtys = (analyticsData.topItems || []).map(i => Math.max(0, Number(i.qty) || 0));
     const isBar = itemsChartType.value === 'bar';
     
     const safeNames = itemNames.length ? itemNames : ['لا توجد بيانات'];
-    const safeQtys = itemQtys.length ? itemQtys.map(n => isNaN(Number(n)) ? 0 : Number(n)) : [0];
+    const safeQtys = itemQtys.length ? itemQtys : [0];
+    const allZero = safeQtys.reduce((a,b)=>a+b, 0) === 0;
 
     let options = {};
     if (isBar) {
       options = {
         series: [{ name: 'الكمية المباعة', data: safeQtys }],
-        chart: { type: 'bar', height: 350, foreColor: textColor, toolbar: { show: false }, background: 'transparent' },
+        chart: { type: 'bar', height: 350, width: '100%', foreColor: textColor, toolbar: { show: false }, background: 'transparent' },
         xaxis: { categories: safeNames },
+        yaxis: { min: 0, forceNiceScale: true },
         colors: ['#00e5ff', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#3b82f6'],
         plotOptions: { bar: { horizontal: true, borderRadius: 4, distributed: true } },
         dataLabels: { enabled: true, style: { colors: ['#fff'] } },
@@ -1381,13 +1619,13 @@ const renderItemsChart = () => {
       };
     } else {
       options = {
-        series: safeQtys.reduce((a,b)=>a+b, 0) === 0 ? [1] : safeQtys, // Prevent blank if all 0s
-        chart: { type: 'donut', height: 350, foreColor: textColor, background: 'transparent' },
-        labels: safeNames,
-        colors: ['#00e5ff', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#3b82f6'],
+        series: allZero ? [1] : safeQtys,
+        chart: { type: 'donut', height: 350, width: '100%', foreColor: textColor, background: 'transparent' },
+        labels: allZero ? ['لا توجد مبيعات'] : safeNames,
+        colors: allZero ? ['#64748b'] : ['#00e5ff', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#3b82f6'],
         stroke: { show: false },
         plotOptions: { pie: { donut: { size: '70%' } } },
-        dataLabels: { enabled: true },
+        dataLabels: { enabled: !allZero },
         tooltip: { theme: tooltipTheme },
         legend: { position: 'bottom' },
         theme: { mode: themeMode }
@@ -1428,6 +1666,10 @@ const initCharts = () => {
     if (charts.ratio) charts.ratio.destroy();
     if (charts.staff) charts.staff.destroy();
     if (charts.branchComparison) charts.branchComparison.destroy();
+    if (charts.singleItem) {
+      charts.singleItem.destroy();
+      charts.singleItem = null;
+    }
   } catch (e) {}
 
   // 1. Busy Hours
@@ -1587,7 +1829,28 @@ const initCharts = () => {
       charts.branchComparison.render();
     } catch(e) { console.error('branchComparisonChart error', e); }
   }
+
+  // 8. Single Item Sales Chart
+  if (analyticsData.allSoldItems && analyticsData.allSoldItems.length > 0) {
+    if (!selectedSingleItemName.value || !analyticsData.allSoldItems.some(i => i.name === selectedSingleItemName.value)) {
+      selectedSingleItemName.value = analyticsData.allSoldItems[0].name;
+    }
+    renderSingleItemChart();
+  }
 };
+
+watch(() => analyticsData.allSoldItems, (newList) => {
+  if (newList && newList.length > 0) {
+    if (!selectedSingleItemName.value || !newList.some(i => i.name === selectedSingleItemName.value)) {
+      selectedSingleItemName.value = newList[0].name;
+    }
+  } else {
+    selectedSingleItemName.value = '';
+  }
+  if (activeTab.value === 'analytics') {
+    setTimeout(renderSingleItemChart, 350);
+  }
+}, { deep: true });
 
 onMounted(() => {
   if (activeTab.value === 'analytics') {

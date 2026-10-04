@@ -83,6 +83,7 @@ export function useSettingsLogic() {
     kpis: { revenue: 0, expenses: 0, netProfit: 0 },
     busyHours: Array(24).fill(0),
     topItems: [],
+    allSoldItems: [],
     monthlyProfits: [],
     incomeVsExpenses: [],
     ratioData: { ps: 0, lounge: 0 },
@@ -237,17 +238,68 @@ export function useSettingsLogic() {
     });
     analyticsData.busyHours = hours;
 
-    // [KEEP] Old Top Selling Items
+    // All Sold Items (even 1 piece) & Top Selling Items
     const itemsMap = {};
-    const allOrders = [
-      ...(historyList.value || []).filter(h => isMatch(h.timestamp)).flatMap(h => h.orders || []),
-      ...(loungeHistoryList.value || []).filter(l => isMatch(l.timestamp)).flatMap(l => l.orders || [])
-    ];
-    allOrders.forEach(o => { itemsMap[o.name] = (itemsMap[o.name] || 0) + Number(o.qty || 1); });
-    analyticsData.topItems = Object.entries(itemsMap)
-      .map(([name, qty]) => ({ name, qty }))
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 7);
+    const registerItemSale = (order, source, timestamp) => {
+      if (!order) return;
+      const rawName = order.name ? String(order.name).trim() : '';
+      if (!rawName) return;
+      const qty = Number(order.qty !== undefined && order.qty !== null ? order.qty : 1);
+      if (isNaN(qty) || qty <= 0) return;
+      const price = Number(order.price || 0);
+      const total = Number(order.total !== undefined && order.total !== null ? order.total : (price * qty));
+
+      if (!itemsMap[rawName]) {
+        itemsMap[rawName] = {
+          name: rawName,
+          qty: 0,
+          totalRevenue: 0,
+          psQty: 0,
+          loungeQty: 0,
+          ordersCount: 0,
+          dailySales: {}
+        };
+      }
+
+      itemsMap[rawName].qty += qty;
+      itemsMap[rawName].totalRevenue += total;
+      itemsMap[rawName].ordersCount += 1;
+
+      if (source === 'ps') {
+        itemsMap[rawName].psQty += qty;
+      } else {
+        itemsMap[rawName].loungeQty += qty;
+      }
+
+      if (timestamp) {
+        const d = new Date(timestamp);
+        if (!isNaN(d)) {
+          const dayKey = d.toISOString().split('T')[0];
+          if (!itemsMap[rawName].dailySales[dayKey]) {
+            itemsMap[rawName].dailySales[dayKey] = { total: 0, ps: 0, lounge: 0, rev: 0 };
+          }
+          itemsMap[rawName].dailySales[dayKey].total += qty;
+          if (source === 'ps') {
+            itemsMap[rawName].dailySales[dayKey].ps += qty;
+          } else {
+            itemsMap[rawName].dailySales[dayKey].lounge += qty;
+          }
+          itemsMap[rawName].dailySales[dayKey].rev += total;
+        }
+      }
+    };
+
+    (historyList.value || []).filter(h => isMatch(h.timestamp)).forEach(h => {
+      (h.orders || []).forEach(o => registerItemSale(o, 'ps', h.timestamp));
+    });
+
+    (loungeHistoryList.value || []).filter(l => isMatch(l.timestamp)).forEach(l => {
+      (l.orders || []).forEach(o => registerItemSale(o, 'lounge', l.timestamp));
+    });
+
+    const allItemsList = Object.values(itemsMap).sort((a, b) => b.qty - a.qty);
+    analyticsData.allSoldItems = allItemsList;
+    analyticsData.topItems = allItemsList.slice(0, 7);
 
     // [KEEP] Monthly Profits (Comparison across months)
     const monthlyMap = {};
