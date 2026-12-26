@@ -384,6 +384,10 @@ export function useSettingsLogic() {
   const showRestoreOptionsModal = ref(false);
   const showCloudRestoreConfirm = ref(false);
   const cloudBackupInfo = ref(null);
+  const selectedTargetMid = ref('');
+  const customSearchMid = ref('');
+  const showCustomSearchInput = ref(false);
+  const isSearchingBackup = ref(false);
 
   const APP_PAGES = [
     { id: 'monitoring', label: '🎮 شاشة الأجهزة', icon: '🎮' },
@@ -1245,87 +1249,163 @@ export function useSettingsLogic() {
     }
   };
 
-  const fetchCloudBackupInfo = async () => {
+  const getApiBaseUrl = () => {
+    if (typeof window !== 'undefined' && window.location) {
+      if (window.location.origin && window.location.origin.startsWith('http')) {
+        if (window.location.port && window.location.port !== '3000') {
+          return 'http://localhost:3000';
+        }
+        return window.location.origin;
+      }
+    }
+    return 'http://localhost:3000';
+  };
+
+  const triggerManualCloudBackup = async () => {
+    try {
+      const confirmed = await ui.confirm({
+        title: 'حفظ نسخة سحابية ☁️',
+        message: 'هل تريد رفع وحفظ نسخة احتياطية جديدة من كافة بيانات البرنامج الحالية على السحابة؟',
+        type: 'info'
+      });
+      if (!confirmed) return;
+
+      ui.showToast('جاري رفع وحفظ النسخة الاحتياطية على السحابة في الخلفية... ☁️', 'info');
+      
+      const baseUrl = getApiBaseUrl();
+      fetch(`${baseUrl}/api/system/manual-cloud-backup`, { method: 'POST' })
+        .then(async (res) => {
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || `خطأ في السيرفر: ${res.status}`);
+          }
+          return res.json();
+        })
+        .then(() => {
+          ui.showToast('تم حفظ النسخة الاحتياطية على السحابة بنجاح ✅', 'success');
+        })
+        .catch((err) => {
+          console.error('[Manual Cloud Backup Error]', err);
+          ui.showToast(err.message || 'فشل حفظ النسخة على السحابة', 'error');
+        });
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const fetchCloudBackupInfo = async (searchTarget = '') => {
     try {
       showRestoreOptionsModal.value = false;
-      ui.showToast('جاري فحص السحابة... ☁️', 'info');
-      const response = await fetch('/api/system/cloud-backup-info');
+      ui.showToast('جاري فحص السحابة والبحث عن النسخ المتاحة... ☁️', 'info');
+      isSearchingBackup.value = true;
+      const baseUrl = getApiBaseUrl();
+      const url = searchTarget ? `${baseUrl}/api/system/cloud-backup-info?target_machine_id=${encodeURIComponent(searchTarget.trim())}` : `${baseUrl}/api/system/cloud-backup-info`;
+      const response = await fetch(url);
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || `فشل الاتصال بالسيرفر (${response.status})`);
+      }
       const info = await response.json();
-      if (info) {
+      isSearchingBackup.value = false;
+      if (info && (info.recommended_backup || info.updated_at)) {
         cloudBackupInfo.value = info;
+        selectedTargetMid.value = info.recommended_backup ? info.recommended_backup.machine_id : (info.machine_id || '');
         showCloudRestoreConfirm.value = true;
       } else {
-        ui.showToast('عذراً، لا يوجد نسخة احتياطية مسجلة في السحاب لهذا المستخدم', 'warning');
+        ui.showToast('عذراً، لم يتم العثور على أي نسخة احتياطية صالحة في السحاب', 'warning');
       }
     } catch (err) {
-      ui.showToast('فشل الاتصال بالسحابة', 'error');
+      isSearchingBackup.value = false;
+      console.error('[fetchCloudBackupInfo error]', err);
+      ui.showToast(err.message || 'فشل الاتصال بالسحابة', 'error');
     }
+  };
+
+  const selectCandidateBackup = (candidate) => {
+    if (!candidate) return;
+    selectedTargetMid.value = candidate.machine_id;
+    if (cloudBackupInfo.value) {
+      cloudBackupInfo.value.recommended_backup = candidate;
+    }
+  };
+
+  const searchSpecificBackup = async () => {
+    if (!customSearchMid.value || !customSearchMid.value.trim()) {
+      ui.showToast('يرجى إدخال كود الجهاز للبحث', 'warning');
+      return;
+    }
+    await fetchCloudBackupInfo(customSearchMid.value.trim());
   };
 
   const restoreFromCloud = async () => {
     try {
-      ui.showToast('جاري جلب البيانات من السحاب... ⏳', 'info');
-        console.log('☁️ Cloud Restore: Initiating fetch...');
-        
-        const response = await fetch('/api/system/cloud-restore');
-        
-        if (response.status === 404) {
-          throw new Error('لم يتم العثور على نسخة احتياطية سحابية لهذا الجهاز');
-        }
-        
-        if (!response.ok) {
-            throw new Error(`خطأ في السيرفر: ${response.status}`);
-        }
-        
-        const data = await response.json();
-        
-        if (!data || Object.keys(data).length === 0) {
-            throw new Error('النسخة السحابية فارغة أو غير صالحة');
-        }
-
-        // Mapping and Cleaning keys
-        // Normalize Users (Cloud)
-        let cloudUsers = data.classico_users || data.users || {};
-        if (Array.isArray(cloudUsers)) {
-            const userObj = {};
-            cloudUsers.forEach(u => { if (u.username) userObj[u.username] = u; });
-            cloudUsers = userObj;
-        }
-
-        const mappedData = {
-            devices: (data.classico_devices || data.devices || []).map(d => ({
-                ...d,
-                status: d.status || 'stopped',
-                startTime: d.startTime || null,
-                usedTimeSeconds: Number(d.usedTimeSeconds) || 0,
-                hourPrice: Number(d.hourPrice) || 50,
-                orders: d.orders || []
-            })),
-            menu: data.classico_menu || data.menu || [],
-            history: data.classico_history || data.history || [],
-            customers: data.classico_customers || data.customers || [],
-            archivedCustomers: data.classico_archived_customers || data.archivedCustomers || [],
-            users: cloudUsers,
-            archivedSalaries: data.classico_archived_salaries || data.archivedSalaries || [],
-            loungeInvoices: data.classico_lounge_invoices || data.loungeInvoices || [],
-            loungeHistory: data.classico_lounge_history || data.loungeHistory || [],
-            expenses: data.classico_expenses || data.expenses || [],
-            archivedExpenses: data.classico_archived_expenses || data.archivedExpenses || [],
-            localSubscription: data.classico_subscription || data.localSubscription || null,
-            lastJournalClosure: data.classico_last_journal_closure || data.lastJournalClosure || new Date().toISOString(),
-            appSettings: data.classico_app_settings || data.appSettings || {}
-        };
-
-        store.$patch(mappedData);
-        await store.saveToServer();
-        showCloudRestoreConfirm.value = false;
-        
-        await ui.alert('تم استعادة البيانات من السحاب بنجاح ✅', 'استعادة سحابية', 'success');
-        window.location.reload();
-      } catch (err) {
-        console.error('☁️ Cloud Restore Error:', err);
-        ui.showToast(err.message, 'error');
+      ui.showToast('جاري استعادة البيانات من السحاب... ⏳', 'info');
+      console.log('☁️ Cloud Restore: Initiating fetch...');
+      
+      const baseUrl = getApiBaseUrl();
+      const targetMid = selectedTargetMid.value || cloudBackupInfo.value?.recommended_backup?.machine_id || '';
+      const url = targetMid ? `${baseUrl}/api/system/cloud-restore?target_machine_id=${encodeURIComponent(targetMid)}` : `${baseUrl}/api/system/cloud-restore`;
+      const response = await fetch(url);
+      
+      if (response.status === 404) {
+        throw new Error('لم يتم العثور على نسخة احتياطية سحابية لهذا الجهاز');
       }
+      
+      if (!response.ok) {
+          throw new Error(`خطأ في السيرفر: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      
+      if (!data || Object.keys(data).length === 0) {
+          throw new Error('النسخة السحابية فارغة أو غير صالحة');
+      }
+
+      // Mapping and Cleaning keys
+      // Normalize Users (Cloud)
+      let cloudUsers = data.classico_users || data.users || {};
+      if (Array.isArray(cloudUsers)) {
+          const userObj = {};
+          cloudUsers.forEach(u => { if (u.username) userObj[u.username] = u; });
+          cloudUsers = userObj;
+      }
+
+      const mappedData = {
+          devices: (data.classico_devices || data.devices || []).map(d => ({
+              ...d,
+              status: d.status || 'stopped',
+              startTime: d.startTime || null,
+              usedTimeSeconds: Number(d.usedTimeSeconds) || 0,
+              hourPrice: Number(d.hourPrice) || 50,
+              orders: d.orders || []
+          })),
+          menu: data.classico_menu || data.menu || [],
+          history: data.classico_history || data.history || [],
+          customers: data.classico_customers || data.customers || [],
+          archivedCustomers: data.classico_archived_customers || data.archivedCustomers || [],
+          users: cloudUsers,
+          archivedSalaries: data.classico_archived_salaries || data.archivedSalaries || [],
+          loungeInvoices: data.classico_lounge_invoices || data.loungeInvoices || [],
+          loungeHistory: data.classico_lounge_history || data.loungeHistory || [],
+          expenses: data.classico_expenses || data.expenses || [],
+          archivedExpenses: data.classico_archived_expenses || data.archivedExpenses || [],
+          tournaments: data.classico_tournaments || data.tournaments || [],
+          tournamentsHistory: data.classico_tournaments_history || data.tournamentsHistory || [],
+          localSubscription: data.classico_subscription || data.localSubscription || null,
+          lastJournalClosure: data.classico_last_journal_closure || data.lastJournalClosure || new Date().toISOString(),
+          appSettings: data.classico_app_settings || data.appSettings || {}
+      };
+
+      store.$patch(mappedData);
+      await store.saveToServer();
+      showCloudRestoreConfirm.value = false;
+      
+      await ui.alert('تم استعادة البيانات من السحاب بنجاح وحفظها على الجهاز ✅', 'استعادة سحابية', 'success');
+      window.location.reload();
+    } catch (err) {
+      console.error('☁️ Cloud Restore Error:', err);
+      ui.showToast(err.message, 'error');
+    }
   };
 
 
@@ -1499,7 +1579,9 @@ export function useSettingsLogic() {
     identityForm, handleLogoUpload, saveIdentitySettings,
     getPlanLabel, calculateRemainingDays,
     showRestoreOptionsModal, showCloudRestoreConfirm, cloudBackupInfo,
-    restoreFromLocal, fetchCloudBackupInfo, restoreFromCloud,
+    selectedTargetMid, customSearchMid, showCustomSearchInput, isSearchingBackup,
+    selectCandidateBackup, searchSpecificBackup,
+    restoreFromLocal, fetchCloudBackupInfo, restoreFromCloud, triggerManualCloudBackup,
     activitySearchQuery, filteredActivityLog,
     analyticsData, updateAnalytics, analyticsFilter,
     clearActivityLog: async () => {

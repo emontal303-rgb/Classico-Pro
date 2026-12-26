@@ -182,10 +182,26 @@ app.use(express.static(path.join(__dirname, 'classico-v3/dist'), {
     }
 }));
 
-// 2. Supabase Service Helper
+// 2. Data Safety & Supabase Service Helper
+function getOperationalRecordsCount(d) {
+    if (!d || typeof d !== 'object') return 0;
+    const historyCount = Array.isArray(d.classico_history || d.history) ? (d.classico_history || d.history).length : 0;
+    const loungeHistoryCount = Array.isArray(d.classico_lounge_history || d.loungeHistory) ? (d.classico_lounge_history || d.loungeHistory).length : 0;
+    const expensesCount = Array.isArray(d.classico_expenses || d.expenses) ? (d.classico_expenses || d.expenses).length : 0;
+    const loungeInvoicesCount = Array.isArray(d.classico_lounge_invoices || d.loungeInvoices) ? (d.classico_lounge_invoices || d.loungeInvoices).length : 0;
+    const customerLedgers = Array.isArray(d.classico_customers || d.customers)
+        ? (d.classico_customers || d.customers).reduce((acc, c) => acc + (Array.isArray(c.ledger) ? c.ledger.length : 0), 0)
+        : 0;
+    return historyCount + loungeHistoryCount + expensesCount + loungeInvoicesCount + customerLedgers;
+}
+
+function isDatabaseEmptyOrFresh(d) {
+    return getOperationalRecordsCount(d) === 0;
+}
+
 const SupabaseService = {
-    async request(method, path, body = null) {
-        const mid = await getMid();
+    async request(method, path, body = null, targetMid = null) {
+        const mid = (targetMid || await getMid()).toUpperCase().trim();
         return new Promise((resolve, reject) => {
             const options = {
                 hostname: SUPABASE_URL.replace('https://', ''),
@@ -196,7 +212,7 @@ const SupabaseService = {
                     'Content-Type': 'application/json',
                     'apikey': SUPABASE_KEY,
                     'Authorization': `Bearer ${SUPABASE_KEY}`,
-                    'x-machine-id': mid.toUpperCase().trim()
+                    'x-machine-id': mid
                 }
             };
             const req = https.request(options, (res) => {
@@ -627,64 +643,78 @@ app.post('/api/save', requireActiveSubscription, async (req, res) => {
                     }
                 }
 
-                // Cloud Upsert logic
+                // Cloud Upsert logic with Data Safety Guard
                 try {
-                    const existing = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${mid}&select=data`);
-                    const hasBackup = existing && existing.length > 0;
+                    const localRecordsCount = getOperationalRecordsCount(data);
 
-                    if (hasBackup && existing[0].data) {
-                        const cloudData = existing[0].data;
-                        let mergedAny = false;
+                    if (localRecordsCount === 0 && !isDeliberateReset) {
+                        console.warn(`[Cloud Sync Guard] Skipped cloud upload for ${mid}: local database has 0 operational records. Protecting cloud data.`);
+                    } else {
+                        const existing = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${mid}&select=data`);
+                        const hasBackup = existing && existing.length > 0 && existing[0].data;
 
-                        if (data.classico_tournaments && cloudData.classico_tournaments) {
-                            data.classico_tournaments.forEach(localT => {
-                                if (localT && localT.status === 'registration') {
-                                    const cloudT = cloudData.classico_tournaments.find(t => t && t.id === localT.id);
-                                    if (cloudT && Array.isArray(cloudT.players)) {
-                                        const localDeletedIds = localT.deletedPlayerIds || [];
-                                        cloudT.players.forEach(cloudP => {
-                                            if (!cloudP) return;
-                                            const existsLocally = Array.isArray(localT.players) && localT.players.some(p =>
-                                                p && (p.id === cloudP.id ||
-                                                    p.phone === cloudP.phone ||
-                                                    (p.nickname && cloudP.nickname && p.nickname.toLowerCase() === cloudP.nickname.toLowerCase()))
-                                            );
-                                            const isDeletedLocally = localDeletedIds.includes(cloudP.id);
+                        if (hasBackup) {
+                            const cloudData = existing[0].data;
+                            const cloudRecordsCount = getOperationalRecordsCount(cloudData);
 
-                                            if (!existsLocally && !isDeletedLocally) {
-                                                if (!Array.isArray(localT.players)) {
-                                                    localT.players = [];
-                                                }
-                                                localT.players.push(cloudP);
-                                                mergedAny = true;
-                                                console.log(`[Sync Merge] Merged cloud-registered player ${cloudP.nickname} into local tournament ${localT.name}`);
+                            // Safety Guard: Never overwrite a rich cloud backup with a smaller/empty local database
+                            if (cloudRecordsCount > localRecordsCount && !isDeliberateReset) {
+                                console.warn(`[Cloud Sync Guard] BLOCKED overwriting rich cloud backup (${cloudRecordsCount} records) with smaller local data (${localRecordsCount} records) for machine ${mid}.`);
+                            } else {
+                                let mergedAny = false;
+                                if (data.classico_tournaments && cloudData.classico_tournaments) {
+                                    data.classico_tournaments.forEach(localT => {
+                                        if (localT && localT.status === 'registration') {
+                                            const cloudT = cloudData.classico_tournaments.find(t => t && t.id === localT.id);
+                                            if (cloudT && Array.isArray(cloudT.players)) {
+                                                const localDeletedIds = localT.deletedPlayerIds || [];
+                                                cloudT.players.forEach(cloudP => {
+                                                    if (!cloudP) return;
+                                                    const existsLocally = Array.isArray(localT.players) && localT.players.some(p =>
+                                                        p && (p.id === cloudP.id ||
+                                                            p.phone === cloudP.phone ||
+                                                            (p.nickname && cloudP.nickname && p.nickname.toLowerCase() === cloudP.nickname.toLowerCase()))
+                                                    );
+                                                    const isDeletedLocally = localDeletedIds.includes(cloudP.id);
+
+                                                    if (!existsLocally && !isDeletedLocally) {
+                                                        if (!Array.isArray(localT.players)) {
+                                                            localT.players = [];
+                                                        }
+                                                        localT.players.push(cloudP);
+                                                        mergedAny = true;
+                                                        console.log(`[Sync Merge] Merged cloud-registered player ${cloudP.nickname} into local tournament ${localT.name}`);
+                                                    }
+                                                });
                                             }
-                                        });
+                                        }
+                                    });
+                                }
+
+                                if (mergedAny) {
+                                    try {
+                                        safeWriteDatabase(localPath, data);
+                                    } catch (writeErr) {
+                                        console.error("[Sync Merge] Failed to write merged database.json:", writeErr.message);
                                     }
                                 }
-                            });
-                        }
 
-                        if (mergedAny) {
-                            try {
-                                safeWriteDatabase(localPath, data);
-                            } catch (writeErr) {
-                                console.error("[Sync Merge] Failed to write merged database.json:", writeErr.message);
+                                await SupabaseService.request('PATCH', `/rest/v1/cloud_backups?machine_id=eq.${mid}`, {
+                                    data,
+                                    updated_at: new Date().toISOString()
+                                });
+                                console.log(`[Cloud Sync] Updated cloud backup for ${mid} (${localRecordsCount} records).`);
+                            }
+                        } else {
+                            if (localRecordsCount > 0) {
+                                await SupabaseService.request('POST', '/rest/v1/cloud_backups', {
+                                    machine_id: mid,
+                                    data,
+                                    updated_at: new Date().toISOString()
+                                });
+                                console.log(`[Cloud Sync] Created new cloud backup for ${mid} (${localRecordsCount} records).`);
                             }
                         }
-                    }
-
-                    if (hasBackup) {
-                        await SupabaseService.request('PATCH', `/rest/v1/cloud_backups?machine_id=eq.${mid}`, {
-                            data,
-                            updated_at: new Date().toISOString()
-                        });
-                    } else {
-                        await SupabaseService.request('POST', '/rest/v1/cloud_backups', {
-                            machine_id: mid,
-                            data,
-                            updated_at: new Date().toISOString()
-                        });
                     }
                 } catch (cloudErrInner) {
                     console.error("[Save] Background cloud upsert failed:", cloudErrInner);
@@ -1414,15 +1444,116 @@ app.get('/portal', (req, res) => { res.sendFile(path.join(__dirname, 'OwnerPorta
 
 app.get('/api/system/cloud-backup-info', async (req, res) => {
     try {
-        const mid = (await getMid()).toUpperCase().trim();
-        try {
-            const results = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${mid}&select=updated_at`);
-            if (results && results.length > 0) res.json({ updated_at: results[0].updated_at });
-            else res.json(null);
-        } catch (dbErr) {
-            console.error(`[Cloud Backup Info] Supabase query failed for ${mid}:`, dbErr);
-            res.json(null);
+        const currentMid = (await getMid()).toUpperCase().trim();
+        const requestedTargetMid = (req.query.target_machine_id || req.query.search || req.query.mid || '').trim().toUpperCase();
+
+        const parseBackupMeta = (mid, updated_at, data) => {
+            const historyCount = Array.isArray(data?.classico_history || data?.history) ? (data.classico_history || data.history).length : 0;
+            const loungeCount = Array.isArray(data?.classico_lounge_history || data?.loungeHistory) ? (data.classico_lounge_history || data.loungeHistory).length : 0;
+            const menuCount = Array.isArray(data?.classico_menu || data?.menu) ? (data.classico_menu || data.menu).length : 0;
+            const customersCount = Array.isArray(data?.classico_customers || data?.customers) ? (data.classico_customers || data.customers).length : 0;
+            const expensesCount = Array.isArray(data?.classico_expenses || data?.expenses) ? (data.classico_expenses || data.expenses).length : 0;
+            const users = Object.keys(data?.classico_users || data?.users || {});
+            const totalRecords = getOperationalRecordsCount(data);
+            return {
+                machine_id: mid,
+                updated_at,
+                history_count: historyCount,
+                lounge_count: loungeCount,
+                menu_count: menuCount,
+                customers_count: customersCount,
+                expenses_count: expensesCount,
+                total_records: totalRecords,
+                users,
+                appName: data?.classico_app_settings?.appName || 'Classico Pro',
+                is_current_machine: mid === currentMid
+            };
+        };
+
+        // 1. If a specific machine ID is requested by the user
+        if (requestedTargetMid) {
+            try {
+                const results = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${requestedTargetMid}&select=machine_id,updated_at,data`, null, requestedTargetMid);
+                if (results && results.length > 0 && results[0].data) {
+                    const meta = parseBackupMeta(results[0].machine_id, results[0].updated_at, results[0].data);
+                    return res.json({
+                        current_mid: currentMid,
+                        is_search_result: true,
+                        recommended_backup: meta,
+                        candidates: [meta],
+                        updated_at: meta.updated_at
+                    });
+                }
+            } catch (searchErr) {
+                console.warn(`[Cloud Backup Info] Search failed for ${requestedTargetMid}:`, searchErr.message || searchErr);
+            }
         }
+
+        // 2. Check current machine backup
+        let currentBackupMeta = null;
+        try {
+            const results = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${currentMid}&select=machine_id,updated_at,data`, null, currentMid);
+            if (results && results.length > 0 && results[0].data) {
+                currentBackupMeta = parseBackupMeta(currentMid, results[0].updated_at, results[0].data);
+            }
+        } catch (dbErr) {
+            console.warn(`[Cloud Backup Info] Check for current mid ${currentMid} failed:`, dbErr.message || dbErr);
+        }
+
+        // If current machine backup exists AND has real operational records (> 0)
+        if (currentBackupMeta && currentBackupMeta.total_records > 0) {
+            return res.json({
+                current_mid: currentMid,
+                has_current_backup: true,
+                is_smart_recovery: false,
+                recommended_backup: currentBackupMeta,
+                candidates: [currentBackupMeta],
+                updated_at: currentBackupMeta.updated_at
+            });
+        }
+
+        // 3. Current machine has NO backup OR has 0 operational records (e.g. fresh installation after format!)
+        // Smart Recovery: Query candidate subscriptions to discover the client's real backup
+        const candidates = [];
+        try {
+            const subs = await SupabaseService.request('GET', `/rest/v1/subscriptions?select=machine_id,phone_number,status,created_at`);
+            if (Array.isArray(subs)) {
+                for (const sub of subs) {
+                    const subMid = (sub.machine_id || '').toUpperCase().trim();
+                    if (!subMid) continue;
+                    try {
+                        const bRes = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${subMid}&select=machine_id,updated_at,data`, null, subMid);
+                        if (bRes && bRes.length > 0 && bRes[0].data) {
+                            const meta = parseBackupMeta(subMid, bRes[0].updated_at, bRes[0].data);
+                            meta.phone_number = sub.phone_number;
+                            if (meta.total_records > 0) {
+                                candidates.push(meta);
+                            }
+                        }
+                    } catch (bErr) { /* ignore individual candidate error */ }
+                }
+            }
+        } catch (subErr) {
+            console.warn("[Cloud Backup Info] Failed to list subscription candidates:", subErr.message || subErr);
+        }
+
+        // Sort candidates: most operational records first, then newest updated_at
+        candidates.sort((a, b) => b.total_records - a.total_records || new Date(b.updated_at) - new Date(a.updated_at));
+
+        const recommended = candidates.length > 0 ? candidates[0] : currentBackupMeta;
+
+        if (recommended) {
+            return res.json({
+                current_mid: currentMid,
+                has_current_backup: !!currentBackupMeta,
+                is_smart_recovery: currentMid !== recommended.machine_id,
+                recommended_backup: recommended,
+                candidates: candidates,
+                updated_at: recommended.updated_at
+            });
+        }
+
+        res.json(null);
     } catch (e) {
         console.error("[Cloud Backup Info] Global error:", e);
         res.json(null);
@@ -1431,11 +1562,47 @@ app.get('/api/system/cloud-backup-info', async (req, res) => {
 
 app.get('/api/system/cloud-restore', async (req, res) => {
     try {
-        const mid = (await getMid()).toUpperCase();
-        const results = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${mid}&select=data`);
-        if (results && results.length > 0) res.json(results[0].data);
-        else res.status(404).json({ error: 'No backup found' });
-    } catch (e) { res.status(500).json({ error: e.message }); }
+        const currentMid = (await getMid()).toUpperCase().trim();
+        const targetMid = (req.query.target_machine_id || req.query.mid || currentMid).toUpperCase().trim();
+
+        console.log(`[Cloud Restore] Initiating restore. Target: ${targetMid}, Current Machine: ${currentMid}`);
+
+        const results = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${targetMid}&select=data`, null, targetMid);
+        if (results && results.length > 0 && results[0].data) {
+            const restoredData = results[0].data;
+
+            // Save immediately to local disk
+            const localPath = getDataPath();
+            safeWriteDatabase(localPath, restoredData);
+
+            // If targetMid is different from currentMid (smart recovery after format):
+            // Upload this restored backup to the current machine's ID on Supabase as well!
+            if (targetMid !== currentMid) {
+                try {
+                    await SupabaseService.request('PATCH', `/rest/v1/cloud_backups?machine_id=eq.${currentMid}`, {
+                        data: restoredData,
+                        updated_at: new Date().toISOString()
+                    }, currentMid);
+                } catch (patchErr) {
+                    try {
+                        await SupabaseService.request('POST', '/rest/v1/cloud_backups', {
+                            machine_id: currentMid,
+                            data: restoredData,
+                            updated_at: new Date().toISOString()
+                        }, currentMid);
+                    } catch (postErr) { /* ignore */ }
+                }
+                console.log(`[Cloud Restore] Successfully linked restored data to new machine ID: ${currentMid}`);
+            }
+
+            return res.json(restoredData);
+        } else {
+            return res.status(404).json({ error: 'لم يتم العثور على نسخة احتياطية صالحة لهذا المعرف' });
+        }
+    } catch (e) {
+        console.error("[Cloud Restore] Error:", e);
+        res.status(500).json({ error: e.message });
+    }
 });
 
 app.post('/api/system/manual-cloud-backup', async (req, res) => {
@@ -1444,9 +1611,9 @@ app.post('/api/system/manual-cloud-backup', async (req, res) => {
         const localPath = getDataPath();
         const data = safeReadDatabase(localPath);
         if (data) {
-            const isDataEmpty = !data || !data.classico_menu || data.classico_menu.length === 0;
-            if (isDataEmpty) {
-                return res.status(400).json({ error: 'قاعدة البيانات فارغة أو غير صالحة، لا يمكن رفع نسخة احتياطية فارغة.' });
+            const localRecordsCount = getOperationalRecordsCount(data);
+            if (localRecordsCount === 0) {
+                return res.status(400).json({ error: 'قاعدة البيانات فارغة وبدون أي سجلات أو عمليات سابقة، تم منع الرفع لحماية النسخ السحابية.' });
             }
             // Try to update existing first
             try {
@@ -1456,7 +1623,7 @@ app.post('/api/system/manual-cloud-backup', async (req, res) => {
                 } else {
                     await SupabaseService.request('POST', '/rest/v1/cloud_backups', { machine_id: mid, data, updated_at: new Date().toISOString() });
                 }
-                console.log(`[Manual Backup] Cloud sync successful for ${mid}`);
+                console.log(`[Manual Backup] Cloud sync successful for ${mid} (${localRecordsCount} records)`);
                 res.json({ success: true });
             } catch (err) {
                 console.error("[Manual Backup] Supabase error:", err);
@@ -1649,18 +1816,27 @@ async function runMaintenance() {
         }
 
         // B. Auto Cloud Sync (Every 12 Hours)
-        const isDataEmpty = !data || !data.classico_menu || data.classico_menu.length === 0;
-        if (isDataEmpty) {
-            console.warn('[Maintenance] Skipped scheduled cloud sync: local database is empty or invalid.');
+        const localRecordsCount = getOperationalRecordsCount(data);
+        if (localRecordsCount === 0) {
+            console.warn('[Maintenance] Skipped scheduled cloud sync: local database has 0 operational records (empty/fresh installation).');
         } else {
             try {
-                const cloudInfo = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${mid}&select=updated_at`);
-                const lastCloud = (cloudInfo && cloudInfo.length > 0) ? new Date(cloudInfo[0].updated_at) : new Date(0);
+                const cloudInfo = await SupabaseService.request('GET', `/rest/v1/cloud_backups?machine_id=eq.${mid}&select=updated_at,data`);
+                const hasExisting = cloudInfo && cloudInfo.length > 0;
+                const lastCloud = hasExisting ? new Date(cloudInfo[0].updated_at) : new Date(0);
                 const now = new Date();
 
                 if (now - lastCloud > 12 * 60 * 60 * 1000) {
+                    if (hasExisting && cloudInfo[0].data) {
+                        const cloudRecords = getOperationalRecordsCount(cloudInfo[0].data);
+                        if (cloudRecords > localRecordsCount) {
+                            console.warn(`[Maintenance] Blocked scheduled sync: Cloud has ${cloudRecords} records while local only has ${localRecordsCount}.`);
+                            return;
+                        }
+                    }
+
                     console.log('[Maintenance] Triggering scheduled cloud sync (12-hour interval)...');
-                    if (cloudInfo && cloudInfo.length > 0) {
+                    if (hasExisting) {
                         await SupabaseService.request('PATCH', `/rest/v1/cloud_backups?machine_id=eq.${mid}`, { data, updated_at: now.toISOString() });
                     } else {
                         await SupabaseService.request('POST', '/rest/v1/cloud_backups', { machine_id: mid, data, updated_at: now.toISOString() });

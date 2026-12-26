@@ -1079,12 +1079,15 @@
               <p class="sys-desc-v3">
                  يُنصح دائماً بتحميل نسخة احتياطية من بياناتك بانتظام للحفاظ عليها من الفقدان. يمكنك استعادة بياناتك في أي وقت من ملف خارجي.
               </p>
-              <div class="sys-actions-row-v3">
+              <div class="sys-actions-row-v3" style="display: flex; gap: 0.8rem; flex-wrap: wrap;">
                  <button @click="backupData" class="btn-sys-v3 info">
                     <span>💾</span> تحميل نسخة احتياطية (Backup)
                  </button>
                  <button @click="restoreData" class="btn-sys-v3 success">
                     <span>📂</span> استعادة نسخة احتياطية (Restore)
+                 </button>
+                 <button @click="triggerManualCloudBackup" class="btn-sys-v3" style="background: linear-gradient(135deg, #0ea5e9, #0284c7); border: none; color: #fff; box-shadow: 0 4px 12px rgba(14, 165, 233, 0.3);">
+                    <span>☁️</span> حفظ نسخة احتياطية على السحابة
                  </button>
               </div>
            </div>
@@ -1270,36 +1273,115 @@
 
     <!-- ☁️ Cloud Restore Confirmation Modal -->
     <div v-if="showCloudRestoreConfirm" class="perms-modal-overlay" style="z-index: 10001;">
-      <div class="glass-panel" style="width: 460px; border-radius: 20px; overflow: hidden; border: 1px solid rgba(0, 229, 255, 0.3); animation: fadeScale 0.3s ease-out; box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);">
-        <div style="background: rgba(0, 229, 255, 0.1); padding: 2rem; text-align: center; border-bottom: 1px solid rgba(0, 229, 255, 0.2);">
-          <div style="font-size: 3.5rem; margin-bottom: 1rem; filter: drop-shadow(0 0 10px rgba(0, 229, 255, 0.5));">☁️</div>
-          <h2 style="margin: 0; color: #00e5ff; font-weight: 800;">النسخة السحابية المتاحة</h2>
+      <div class="glass-panel" style="width: 520px; max-width: 95vw; border-radius: 20px; overflow: hidden; border: 1px solid rgba(0, 229, 255, 0.3); animation: fadeScale 0.3s ease-out; box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);">
+        <!-- Header -->
+        <div style="background: rgba(0, 229, 255, 0.1); padding: 1.5rem; text-align: center; border-bottom: 1px solid rgba(0, 229, 255, 0.2);">
+          <div style="font-size: 2.8rem; margin-bottom: 0.5rem; filter: drop-shadow(0 0 10px rgba(0, 229, 255, 0.5));">☁️</div>
+          <h2 style="margin: 0; color: #00e5ff; font-weight: 800; font-size: 1.35rem;">
+            {{ cloudBackupInfo?.is_smart_recovery ? '✨ تم العثور على نسختك السحابية الأصلية' : 'النسخة السحابية المتاحة' }}
+          </h2>
+          <div v-if="cloudBackupInfo?.recommended_backup?.machine_id" style="margin-top: 0.5rem; display: inline-flex; align-items: center; gap: 0.4rem; background: rgba(0,0,0,0.3); padding: 0.25rem 0.8rem; border-radius: 20px; font-size: 0.82rem; color: #94a3b8; border: 1px solid rgba(255,255,255,0.08);">
+            <span>كود الجهاز:</span>
+            <strong style="color: #00e5ff; letter-spacing: 1px;">{{ cloudBackupInfo?.recommended_backup?.machine_id }}</strong>
+          </div>
         </div>
-        <div style="padding: 2rem; text-align: center;">
-          <div style="background: rgba(15, 23, 42, 0.6); padding: 1.5rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 1.5rem; display: flex; flex-direction: column; gap: 0.5rem; align-items: center;">
-            <p style="color: #94a3b8; margin: 0; font-size: 0.95rem;">تاريخ الرفع وتوقيت النسخة السحابية:</p>
-            <h3 style="color: #fff; margin: 0.3rem 0; font-size: 1.3rem; font-weight: 800; line-height: 1.4;">
-              {{ formatFriendlyDateTime(cloudBackupInfo?.updated_at).dateStr }}
+
+        <div style="padding: 1.5rem; text-align: center; max-height: 75vh; overflow-y: auto;">
+          <!-- Date / Time Box -->
+          <div style="background: rgba(15, 23, 42, 0.6); padding: 1.2rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.4rem; align-items: center;">
+            <p style="color: #94a3b8; margin: 0; font-size: 0.9rem;">تاريخ الرفع وتوقيت النسخة السحابية:</p>
+            <h3 style="color: #fff; margin: 0.2rem 0; font-size: 1.25rem; font-weight: 800;">
+              {{ formatFriendlyDateTime(cloudBackupInfo?.recommended_backup?.updated_at || cloudBackupInfo?.updated_at).dateStr }}
             </h3>
-            <p style="color: #00e5ff; margin: 0; font-weight: 700; font-size: 1.25rem; letter-spacing: 0.5px;">
-              {{ formatFriendlyDateTime(cloudBackupInfo?.updated_at).timeStr }}
+            <p style="color: #00e5ff; margin: 0; font-weight: 700; font-size: 1.15rem; letter-spacing: 0.5px;">
+              {{ formatFriendlyDateTime(cloudBackupInfo?.recommended_backup?.updated_at || cloudBackupInfo?.updated_at).timeStr }}
             </p>
-            <span v-if="formatFriendlyDateTime(cloudBackupInfo?.updated_at).relativeStr" style="display: inline-block; margin-top: 0.4rem; padding: 0.3rem 1rem; background: rgba(0, 229, 255, 0.12); color: #00e5ff; border-radius: 20px; font-size: 0.85rem; font-weight: 700; border: 1px solid rgba(0, 229, 255, 0.2);">
-              🕒 {{ formatFriendlyDateTime(cloudBackupInfo?.updated_at).relativeStr }}
+            <span v-if="formatFriendlyDateTime(cloudBackupInfo?.recommended_backup?.updated_at || cloudBackupInfo?.updated_at).relativeStr" style="display: inline-block; margin-top: 0.3rem; padding: 0.25rem 0.8rem; background: rgba(0, 229, 255, 0.12); color: #00e5ff; border-radius: 20px; font-size: 0.82rem; font-weight: 700; border: 1px solid rgba(0, 229, 255, 0.2);">
+              🕒 {{ formatFriendlyDateTime(cloudBackupInfo?.recommended_backup?.updated_at || cloudBackupInfo?.updated_at).relativeStr }}
             </span>
           </div>
-          
-          <div style="margin-bottom: 2rem; color: #ff4b72; font-size: 0.9rem; background: rgba(255, 75, 114, 0.08); padding: 0.9rem; border-radius: 12px; border: 1px solid rgba(255, 75, 114, 0.2); line-height: 1.5; text-align: right; display: flex; gap: 0.5rem; align-items: flex-start;">
-            <span>⚠️</span>
-            <span>تنبيه: استعادة هذه النسخة سيقوم باستبدال كافة البيانات الحالية على هذا الجهاز. تأكد من أنك تريد استرجاع هذه النسخة بالتحديد.</span>
+
+          <!-- Content Stats Grid -->
+          <div v-if="cloudBackupInfo?.recommended_backup" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.7rem; margin-bottom: 1rem; text-align: right;">
+            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 0.8rem; border-radius: 12px;">
+              <span style="color: #94a3b8; font-size: 0.82rem; display: block;">🎮 جلسات الأجهزة</span>
+              <strong style="color: #fff; font-size: 1.15rem;">{{ cloudBackupInfo.recommended_backup.history_count || 0 }} عملية</strong>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 0.8rem; border-radius: 12px;">
+              <span style="color: #94a3b8; font-size: 0.82rem; display: block;">☕ فواتير الصالة</span>
+              <strong style="color: #fff; font-size: 1.15rem;">{{ cloudBackupInfo.recommended_backup.lounge_count || 0 }} فاتورة</strong>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 0.8rem; border-radius: 12px;">
+              <span style="color: #94a3b8; font-size: 0.82rem; display: block;">📋 أصناف المنيو</span>
+              <strong style="color: #fff; font-size: 1.15rem;">{{ cloudBackupInfo.recommended_backup.menu_count || 0 }} صنف</strong>
+            </div>
+            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 0.8rem; border-radius: 12px;">
+              <span style="color: #94a3b8; font-size: 0.82rem; display: block;">👥 حسابات العملاء</span>
+              <strong style="color: #fff; font-size: 1.15rem;">{{ cloudBackupInfo.recommended_backup.customers_count || 0 }} عميل</strong>
+            </div>
           </div>
 
+          <!-- Users List if available -->
+          <div v-if="cloudBackupInfo?.recommended_backup?.users?.length" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); padding: 0.6rem 0.9rem; border-radius: 10px; margin-bottom: 1rem; text-align: right; font-size: 0.85rem; color: #94a3b8;">
+            <span>المستخدمين المسجلين: </span>
+            <span style="color: #38bdf8; font-weight: 600;">{{ cloudBackupInfo.recommended_backup.users.join('، ') }}</span>
+          </div>
+
+          <!-- Multiple Candidates Selector (if any) -->
+          <div v-if="cloudBackupInfo?.candidates && cloudBackupInfo?.candidates.length > 1" style="margin-bottom: 1rem; text-align: right;">
+            <label style="color: #94a3b8; font-size: 0.85rem; display: block; margin-bottom: 0.4rem;">اختر من النسخ المكتشفة في السحاب:</label>
+            <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+              <div v-for="cand in cloudBackupInfo.candidates" :key="cand.machine_id"
+                @click="selectCandidateBackup(cand)"
+                :style="{
+                  padding: '0.6rem 0.9rem',
+                  borderRadius: '10px',
+                  cursor: 'pointer',
+                  border: selectedTargetMid === cand.machine_id ? '1px solid #00e5ff' : '1px solid rgba(255,255,255,0.07)',
+                  background: selectedTargetMid === cand.machine_id ? 'rgba(0, 229, 255, 0.12)' : 'rgba(255,255,255,0.02)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '0.85rem'
+                }">
+                <div>
+                  <strong style="color: #fff;">{{ cand.machine_id }}</strong>
+                  <span style="color: #64748b; margin-right: 0.5rem;">({{ cand.total_records }} حركة)</span>
+                </div>
+                <span style="color: #00e5ff; font-size: 0.8rem;">{{ formatFriendlyDateTime(cand.updated_at).dateStr }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Search by custom Machine ID -->
+          <div style="margin-bottom: 1.2rem; text-align: right;">
+            <div v-if="!showCustomSearchInput">
+              <button @click="showCustomSearchInput = true" type="button" style="background: none; border: none; color: #00e5ff; font-size: 0.85rem; cursor: pointer; text-decoration: underline; padding: 0;">
+                🔍 هل تبحث عن جهاز سابق آخر بكود الجهاز؟
+              </button>
+            </div>
+            <div v-else style="display: flex; gap: 0.5rem; margin-top: 0.5rem;">
+              <input v-model="customSearchMid" placeholder="أدخل كود الجهاز القديم (مثال: A8234F168345)" 
+                style="flex: 1; padding: 0.6rem 0.9rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); background: rgba(0,0,0,0.3); color: #fff; font-size: 0.9rem;" />
+              <button @click="searchSpecificBackup" type="button" class="btn-sys-v3 success" style="padding: 0.6rem 1rem; font-size: 0.9rem;">
+                بحث
+              </button>
+            </div>
+          </div>
+
+          <!-- Warning -->
+          <div style="margin-bottom: 1.2rem; color: #ff4b72; font-size: 0.85rem; background: rgba(255, 75, 114, 0.08); padding: 0.8rem; border-radius: 12px; border: 1px solid rgba(255, 75, 114, 0.2); line-height: 1.5; text-align: right; display: flex; gap: 0.5rem; align-items: flex-start;">
+            <span>⚠️</span>
+            <span>تنبيه: استعادة هذه النسخة سيقوم بتحميل كافة هذه البيانات إلى هذا الجهاز.</span>
+          </div>
+
+          <!-- Action Buttons -->
           <div style="display: flex; gap: 1rem;">
-            <button @click="showCloudRestoreConfirm = false" style="flex: 1; padding: 1rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); color: #fff; cursor: pointer; font-weight: 700; transition: all 0.2s;">
+            <button @click="showCloudRestoreConfirm = false" style="flex: 1; padding: 0.9rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); color: #fff; cursor: pointer; font-weight: 700; transition: all 0.2s;">
               إلغاء
             </button>
-            <button @click="restoreFromCloud" style="flex: 2; padding: 1rem; border-radius: 12px; border: none; background: linear-gradient(135deg, #00e5ff, #0ea5e9); color: #000; font-weight: 800; font-size: 1.1rem; cursor: pointer; box-shadow: 0 5px 15px rgba(0, 229, 255, 0.3); transition: all 0.2s;">
-              استعادة الآن ✔
+            <button @click="restoreFromCloud" style="flex: 2; padding: 0.9rem; border-radius: 12px; border: none; background: linear-gradient(135deg, #00e5ff, #0ea5e9); color: #000; font-weight: 800; font-size: 1.05rem; cursor: pointer; box-shadow: 0 5px 15px rgba(0, 229, 255, 0.3); transition: all 0.2s;">
+              استعادة هذه النسخة الآن ✔
             </button>
           </div>
         </div>
@@ -1439,9 +1521,10 @@ const {
   manualSmartClean, smartArchive, cleanupMonths, monitoringGroups,
   showPermissionsModal, selectedUserForPerms, userPermsDraft, APP_PAGES, openPermissionsModal, savePermissions,
   handlePermissionChange, showCloseShiftModal, confirmCloseShift, showJournalPopup,
-  identityForm, handleLogoUpload, saveIdentitySettings,
   showRestoreOptionsModal, showCloudRestoreConfirm, cloudBackupInfo,
-  restoreFromLocal, fetchCloudBackupInfo, restoreFromCloud, togglePageVisibility,
+  selectedTargetMid, customSearchMid, showCustomSearchInput, isSearchingBackup,
+  selectCandidateBackup, searchSpecificBackup,
+  restoreFromLocal, fetchCloudBackupInfo, restoreFromCloud, triggerManualCloudBackup, togglePageVisibility,
   activitySearchQuery, filteredActivityLog, clearActivityLog,
   analyticsData, updateAnalytics, analyticsFilter
 } = useSettingsLogic();
