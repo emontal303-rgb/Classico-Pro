@@ -65,7 +65,7 @@ if not exist ".gitignore" (
 findstr /x /c:"github-token.txt" .gitignore >nul || echo github-token.txt>> .gitignore
 if not exist ".git" (
     git init
-    git remote add origin https://github.com/emontal60/Classico-Pro.git
+    git remote add origin https://github.com/emontal303-rgb/Classico-Pro.git
 )
 git config user.email "ayman@example.com"
 git config user.name "Ayman Classico"
