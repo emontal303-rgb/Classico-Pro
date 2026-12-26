@@ -1783,7 +1783,7 @@ const localWifiUrl = computed(() => {
 
 const cloudPagesUrl = computed(() => {
   if (!store.machineId || !activeTournament.value) return '';
-  return `https://emontal60.github.io/Classico-Pro/#/tournaments/register?mid=${encodeURIComponent(store.machineId.toUpperCase().trim())}&tid=${activeTournament.value.id}`;
+  return `https://emontal303-rgb.github.io/Classico-Pro/#/tournaments/register?mid=${encodeURIComponent(store.machineId.toUpperCase().trim())}&tid=${activeTournament.value.id}`;
 });
 
 const getPlayerNickname = (id) => {

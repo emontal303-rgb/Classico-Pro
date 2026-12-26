@@ -41,7 +41,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "emontal60",
+        "owner": "emontal303-rgb",
         "repo": "Classico-Pro",
         "releaseType": "release"
       }
