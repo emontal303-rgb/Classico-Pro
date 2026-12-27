@@ -1,0 +1,114 @@
+name: Build & Release Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump before releasing (none keeps current package.json version)'
+        required: true
+        default: 'none'
+        type: choice
+        options:
+          - none
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            classico-v3/package-lock.json
+
+      - name: Cache Electron & electron-builder
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: ${{ runner.os }}-electron-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-electron-
+
+      - name: Resolve and validate version
+        id: version
+        shell: pwsh
+        run: |
+          $rootPkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = $rootPkg.version
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.bump }}" -ne "none") {
+            npm version "${{ inputs.bump }}" --no-git-tag-version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $rootPkg = Get-Content package.json -Raw | ConvertFrom-Json
+            $version = $rootPkg.version
+            node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('classico-v3/package.json','utf8')); p.version='$version'; fs.writeFileSync('classico-v3/package.json', JSON.stringify(p, null, 2) + '\n');"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json classico-v3/package.json
+            git commit -m "chore: release v$version"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git push origin "HEAD:${{ github.ref_name }}"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git tag "v$version"
+            git push origin "v$version"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } elseif ("${{ github.ref_type }}" -eq "tag") {
+            $expectedTag = "v$version"
+            if ("${{ github.ref_name }}" -ne $expectedTag) {
+              Write-Error "Tag '${{ github.ref_name }}' does not match package.json version '$expectedTag'."
+              exit 1
+            }
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=v$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Releasing version: v$version"
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install frontend dependencies (classico-v3)
+        run: npm ci --prefix classico-v3
+
+      - name: Verify entrypoints syntax
+        shell: pwsh
+        run: |
+          node --check electron/main.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check server.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Build Windows installer & publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win nsis --publish always

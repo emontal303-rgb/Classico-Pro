@@ -1521,6 +1521,7 @@ const {
   manualSmartClean, smartArchive, cleanupMonths, monitoringGroups,
   showPermissionsModal, selectedUserForPerms, userPermsDraft, APP_PAGES, openPermissionsModal, savePermissions,
   handlePermissionChange, showCloseShiftModal, confirmCloseShift, showJournalPopup,
+  identityForm, handleLogoUpload, saveIdentitySettings,
   showRestoreOptionsModal, showCloudRestoreConfirm, cloudBackupInfo,
   selectedTargetMid, customSearchMid, showCustomSearchInput, isSearchingBackup,
   selectCandidateBackup, searchSpecificBackup,
